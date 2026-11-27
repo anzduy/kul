@@ -86,7 +86,7 @@
 
     .body { padding: 0 14px 16px; border-top: 1px solid var(--sep); }
     .bill { padding: 10px 0 4px; }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--fill); border-radius: 14px; padding: 3px; margin: 8px 0 14px; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: var(--fill); border-radius: 14px; padding: 3px; margin: 8px 0 14px; }
     .tabs button { min-height: 42px; border-radius: 11px; background: none; font-weight: 600; font-size: 14px; }
     .tabs button.on { background: var(--card); font-weight: 800; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 
@@ -123,6 +123,10 @@
     .empty, .error { text-align: center; padding: 36px 20px; color: var(--muted); line-height: 1.5; }
     .error { color: var(--danger); }
     #toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); transform: translate(-50%, 20px); background: #1C1C1E; color: #fff; padding: 12px 18px; border-radius: 999px; font-weight: 600; font-size: 15px; opacity: 0; pointer-events: none; transition: .25s; max-width: 90vw; text-align: center; z-index: 20; }
+    .hbtns { display: flex; gap: 8px; }
+    .who { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .who .chip { min-height: 36px; }
+    .mini { font-size: 12px; color: var(--muted); margin-top: 6px; }
     #toast.show { opacity: 1; transform: translate(-50%, 0); } #toast.bad { background: var(--danger); }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
@@ -130,8 +134,10 @@
 <body>
   <header>
     <h1>Thu ngân</h1>
-    <button class="refresh" id="refresh">Tải lại</button>
+    <div class="hbtns"><button class="refresh" id="sumbtn" aria-expanded="false">Tổng</button><button class="refresh" id="refresh">Tải lại</button></div>
   </header>
+  <div class="who" id="who"></div>
+  <datalist id="mauList"></datalist>
   <section id="summary"></section>
   <div class="searchwrap"><input class="search" id="search" type="search" placeholder="Tìm tên đội" autocomplete="off" aria-label="Tìm tên đội"></div>
   <div class="toolbar">
@@ -145,7 +151,9 @@
 <script>
   const KEY = KUL_QS.get('k') || '';
   let D = null;
-  const S = { q: '', nhom: '', mode: 'thieu', open: null };
+  /* Tổng thu ẩn mặc định (đội đóng phí đứng cạnh không thấy); người thu nhớ trên từng máy */
+  const LS = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+  const S = { q: '', nhom: '', mode: 'thieu', open: null, showSum: LS.get('kulTN_sum') === '1', nguoi: LS.get('kulTN_nguoi') || '' };
   const drafts = {};
   const $ = id => document.getElementById(id);
 
@@ -158,9 +166,20 @@
   function when(ms) { const d = new Date(ms), p = x => String(x).padStart(2, '0'); return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
   function ago(ms) { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); if (m < 1) return 'vừa xong'; if (m < 60) return m + ' phút trước'; const h = Math.round(m / 60); return h < 24 ? h + ' giờ trước' : when(ms); }
   function dr(id) {
-    return drafts[id] || (drafts[id] = { method: 'Tiền mặt', amount: 0, note: '', tab: 'thu', confirm: false, kh: null, khConfirm: false, nhac: false, nhacText: '', huyId: null, huyLoai: '', huyLy: '', busy: false });
+    return drafts[id] || (drafts[id] = { method: 'Tiền mặt', amount: 0, note: '', tab: 'thu', confirm: false, kh: null, khConfirm: false, th: null, thConfirm: false, nhac: false, nhacText: '', huyId: null, huyLoai: '', huyLy: '', busy: false });
   }
-  function khDraft(d) { return d.kh || (d.kh = { loai: D.cfg.loaiKhoan[0], sl: 1, gia: D.cfg.giaKhoan[D.cfg.loaiKhoan[0]] || 0, note: '' }); }
+  function khDraft(d) { return d.kh || (d.kh = { loai: D.cfg.loaiKhoan[0], sl: 1, gia: D.cfg.giaKhoan[D.cfg.loaiKhoan[0]] || 0, note: '', thu: 'Tiền mặt' }); }
+  const CT = () => (D && D.cfg && D.cfg.thue) || { mauSac: [], mauGoiY: [], giaGanNhat: {}, giaBo: 0, giaAo: 0 };
+  function thDraft(d) { return d.th || (d.th = { loai: 'bo', sb: 1, mau: '', mauSac: '', gia: CT().giaBo || 0, note: '', thu: 'Tiền mặt' }); }
+  const DSNT = () => (D && D.cfg && D.cfg.nguoiThu && D.cfg.nguoiThu.length) ? D.cfg.nguoiThu : ['Mrs Ngọc', 'Duy Lê'];
+  const nguoi = () => DSNT().indexOf(S.nguoi) >= 0 ? S.nguoi : DSNT()[0];
+  const thuObj = h => h ? { hinhThuc: h, nguoiThu: nguoi() } : null;
+  /* Chọn hình thức thu ngay khi thêm khoản / thuê đồ */
+  function thuSeg(id, v, act) {
+    return '<div class="field"><span class="lbl">Thu tiền luôn</span><div class="seg" style="margin-top:0">' +
+      [['Tiền mặt', 'Tiền mặt'], ['Chuyển khoản', 'Chuyển khoản'], ['', 'Chưa thu']].map(x => '<button class="' + (v === x[0] ? 'on' : '') + '" data-act="' + act + '" data-id="' + id + '" data-m="' + x[0] + '">' + x[1] + '</button>').join('') +
+      '</div>' + (v ? '<div class="mini">Người thu: <b>' + esc(nguoi()) + '</b></div>' : '<div class="mini">Chỉ ghi vào phải thu, chưa thu tiền.</div>') + '</div>';
+  }
 
   /* ---------- Tải dữ liệu ---------- */
   function load(quiet) {
@@ -172,9 +191,15 @@
   }
 
   /* ---------- Vẽ ---------- */
-  function renderAll() { renderSummary(); renderFilters(); renderList(); }
+  function renderAll() { renderWho(); renderSummary(); renderFilters(); renderList(); }
+  function renderMau() { $('mauList').innerHTML = (CT().mauGoiY || []).map(m => '<option value="' + esc(m) + '">').join(''); }
+  function renderWho() { renderMau();
+    $('who').innerHTML = 'Người thu:' + DSNT().map(n => '<button class="chip ' + (nguoi() === n ? 'on' : '') + '" data-nt="' + esc(n) + '">' + esc(n) + '</button>').join('');
+  }
 
   function renderSummary() {
+    $('sumbtn').textContent = S.showSum ? 'Ẩn tổng' : 'Tổng'; $('sumbtn').setAttribute('aria-expanded', S.showSum);
+    if (!S.showSum) { $('summary').innerHTML = ''; return; }
     const t = D.tong, k = t.theoKhoan;
     const cp = D.cfg.gia, canhBao = (!cp.theVang && !cp.theDo) ? '<div class="warn">Chưa đặt mức phạt thẻ (sửa TN_CONFIG.GIA trong ThuNgan.gs)</div>' : '';
     $('summary').innerHTML =
@@ -255,9 +280,9 @@
 
   function body(t) {
     const d = dr(t.id);
-    const tabs = [['thu', 'Thu tiền'], ['khoan', 'Khoản thêm'], ['ls', 'Lịch sử' + (t.lichSu.length ? ' (' + t.lichSu.length + ')' : '')]];
+    const tabs = [['thu', 'Thu tiền'], ['khoan', 'Khoản thêm'], ['thue', 'Thuê đồ'], ['ls', 'Lịch sử' + (t.lichSu.length ? ' (' + t.lichSu.length + ')' : '')]];
     let inner = '';
-    if (d.tab === 'thu') inner = tabThu(t, d); else if (d.tab === 'khoan') inner = tabKhoan(t, d); else inner = tabLichSu(t, d);
+    if (d.tab === 'thu') inner = tabThu(t, d); else if (d.tab === 'khoan') inner = tabKhoan(t, d); else if (d.tab === 'thue') inner = tabThue(t, d); else inner = tabLichSu(t, d);
     return '<div class="body"><div class="bill">' + billRows(t) + '</div>' +
       '<div class="tabs">' + tabs.map(x => '<button class="' + (d.tab === x[0] ? 'on' : '') + '" data-act="tab" data-id="' + esc(t.id) + '" data-tab="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
       inner + '</div>';
@@ -268,7 +293,7 @@
     const id = esc(t.id);
     if (d.confirm) {
       const sau = t.conThieu - d.amount;
-      return '<div class="confirm"><p>Thu ' + fmt(d.amount) + ' · ' + esc(d.method).toLowerCase() + '<br>từ ' + esc(t.name) +
+      return '<div class="confirm"><p>Thu ' + fmt(d.amount) + ' · ' + esc(d.method).toLowerCase() + '<br>từ ' + esc(t.name) + '<small>Người thu: ' + esc(nguoi()) + '</small>' +
         '<small>' + (sau > 0 ? 'Sau khi thu còn thiếu ' + fmt(sau) : sau === 0 ? 'Sau khi thu đội đã đủ' : 'Thu vượt ' + fmt(-sau) + ' so với còn thiếu (ghi là dư)') + '</small></p>' +
         '<div class="actions"><button class="ghost" data-act="back" data-id="' + id + '">Quay lại</button>' +
         '<button class="primary" data-act="pay" data-id="' + id + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? 'Đang lưu...' : 'Xác nhận thu') + '</button></div></div>';
@@ -314,7 +339,8 @@
   function tabKhoan(t, d) {
     const id = esc(t.id), k = khDraft(d), tien = k.sl * k.gia;
     if (d.khConfirm) {
-      return '<div class="confirm"><p>Thêm khoản phải thu ' + fmt(tien) + '<br>' + esc(k.loai) + (k.sl > 1 ? ' × ' + k.sl : '') + '<small>' + esc(t.name) + '</small></p>' +
+      return '<div class="confirm"><p>' + (k.thu ? 'Thêm & thu ' : 'Thêm khoản phải thu ') + fmt(tien) + '<br>' + esc(k.loai) + (k.sl > 1 ? ' × ' + k.sl : '') +
+        '<small>' + esc(t.name) + (k.thu ? ' · ' + esc(k.thu).toLowerCase() + ' · người thu ' + esc(nguoi()) : ' · chưa thu tiền') + '</small></p>' +
         '<div class="actions"><button class="ghost" data-act="back" data-id="' + id + '">Quay lại</button>' +
         '<button class="primary" data-act="addkh" data-id="' + id + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? 'Đang lưu...' : 'Xác nhận thêm') + '</button></div></div>';
     }
@@ -324,8 +350,33 @@
       '<div class="field"><label class="lbl" for="kg-' + id + '">Đơn giá' + (k.gia ? '' : ' (chưa đặt sẵn, nhập tay)') + '</label><input class="txt" id="kg-' + id + '" data-f="khgia" data-id="' + id + '" inputmode="numeric" placeholder="0" value="' + (k.gia ? num(k.gia) : '') + '"></div>' +
       '<div class="preview js-kh-prev">Thành tiền: ' + fmt(tien) + '</div>' +
       '<div class="field"><label class="lbl" for="kn-' + id + '">Ghi chú (không bắt buộc)</label><input class="txt" id="kn-' + id + '" data-f="khnote" data-id="' + id + '" value="' + esc(k.note) + '"></div>' +
-      '<button class="primary js-kh-btn" data-act="askkh" data-id="' + id + '"' + (tien > 0 ? '' : ' disabled') + '>Thêm khoản phải thu</button>' +
-      '<div class="tline" style="margin-top:8px">Thêm khoản chỉ làm tăng số phải thu. Tiền đội đóng vẫn ghi ở tab Thu tiền.</div>';
+      thuSeg(id, k.thu, 'khthu') +
+      '<button class="primary js-kh-btn" data-act="askkh" data-id="' + id + '"' + (tien > 0 ? '' : ' disabled') + '>' + khLabel(k) + '</button>';
+  }
+  const khLabel = k => k.sl * k.gia > 0 ? (k.thu ? 'Thêm & thu ' + fmt(k.sl * k.gia) + ' · ' + k.thu : 'Thêm khoản ' + fmt(k.sl * k.gia) + ' (chưa thu)') : 'Nhập đơn giá';
+
+  /* --- Tab Thuê đồ (ghi cùng bảng ThueDo_Don với link thuê đồ) --- */
+  const thLabel = h => h.sb * h.gia > 0 ? (h.thu ? 'Thuê & thu ' + fmt(h.sb * h.gia) + ' · ' + h.thu : 'Ghi thuê ' + fmt(h.sb * h.gia) + ' (chưa thu)') : 'Nhập đơn giá';
+  function tabThue(t, d) {
+    const id = esc(t.id), h = thDraft(d), tien = h.sb * h.gia, c = CT();
+    if (d.thConfirm) {
+      return '<div class="confirm"><p>' + (h.thu ? 'Thuê & thu ' : 'Ghi thuê đồ ') + fmt(tien) + '<br>' + h.sb + ' bộ ' + esc(h.mau) + ' · ' + esc(h.mauSac) +
+        '<small>' + esc(t.name) + (h.thu ? ' · ' + esc(h.thu).toLowerCase() + ' · người thu ' + esc(nguoi()) : ' · chưa thu tiền') + '</small></p>' +
+        '<div class="actions"><button class="ghost" data-act="back" data-id="' + id + '">Quay lại</button>' +
+        '<button class="primary" data-act="addth" data-id="' + id + '"' + (d.busy ? ' disabled' : '') + '>' + (d.busy ? 'Đang lưu...' : 'Xác nhận') + '</button></div></div>';
+    }
+    return (t.thueBo ? '<div class="tline" style="margin-bottom:10px">Đã thuê: <b>' + t.thueBo + ' bộ</b>' + (t.thueMoTa ? ' · ' + esc(t.thueMoTa) : '') + '</div>' : '') +
+      '<div class="field"><span class="lbl">Loại</span><div class="seg" style="margin-top:0">' +
+        [['bo', 'Bộ (áo + quần)'], ['ao', 'Chỉ áo']].map(x => '<button class="' + (h.loai === x[0] ? 'on' : '') + '" data-act="thloai" data-id="' + id + '" data-l="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>' +
+      '<div class="field"><span class="lbl">Số bộ</span><div class="stepper"><button data-act="thsb" data-id="' + id + '" data-d="-1" aria-label="Giảm">−</button><output>' + h.sb + '</output><button data-act="thsb" data-id="' + id + '" data-d="1" aria-label="Tăng">+</button></div></div>' +
+      '<div class="field"><label class="lbl" for="tm-' + id + '">Mẫu đồ</label><input class="txt" id="tm-' + id + '" data-f="thmau" data-id="' + id + '" list="mauList" maxlength="45" placeholder="VD: Áo KUL xanh" value="' + esc(h.mau) + '"></div>' +
+      '<div class="field"><span class="lbl">Màu sắc</span><div class="row" style="padding:0;flex-wrap:wrap">' +
+        (c.mauSac || []).map(m => '<button class="chip ' + (h.mauSac === m ? 'on' : '') + '" data-act="thmausac" data-id="' + id + '" data-c="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div></div>' +
+      '<div class="field"><label class="lbl" for="tg-' + id + '">Đơn giá / bộ</label><input class="txt js-th-gia" id="tg-' + id + '" data-f="thgia" data-id="' + id + '" inputmode="numeric" placeholder="0" value="' + (h.gia ? num(h.gia) : '') + '"></div>' +
+      '<div class="preview js-th-prev">Thành tiền: ' + fmt(tien) + '</div>' +
+      '<div class="field"><label class="lbl" for="tn-' + id + '">Ghi chú (không bắt buộc)</label><input class="txt" id="tn-' + id + '" data-f="thnote" data-id="' + id + '" value="' + esc(h.note) + '"></div>' +
+      thuSeg(id, h.thu, 'ththu') +
+      '<button class="primary js-th-btn" data-act="askth" data-id="' + id + '"' + (tien > 0 ? '' : ' disabled') + '>' + thLabel(h) + '</button>';
   }
 
   /* --- Tab Lịch sử --- */
@@ -343,7 +394,7 @@
         } else act = '<button class="linkbtn" data-act="huyask" data-id="' + esc(t.id) + '" data-hid="' + esc(h.id) + '" data-hl="' + h.loai + '">Hủy</button>';
       }
       return '<div class="hist ' + (h.huy ? 'void' : '') + '"><div class="h1"><span>' + esc(h.text) + '</span><span>' + sign + '</span></div>' +
-        '<div class="h2">' + when(h.t) + (h.ghiChu ? ' · ' + esc(h.ghiChu) : '') + (h.huy ? ' · Đã hủy: ' + esc(h.lyDo) : '') + '</div>' + act + '</div>';
+        '<div class="h2">' + when(h.t) + (h.nguoiThu ? ' · ' + esc(h.nguoiThu) : '') + (h.ghiChu ? ' · ' + esc(h.ghiChu) : '') + (h.huy ? ' · Đã hủy: ' + esc(h.lyDo) : '') + '</div>' + act + '</div>';
     }).join('');
   }
 
@@ -359,6 +410,8 @@
   $('nhom').addEventListener('click', e => { const b = e.target.closest('[data-nhom]'); if (!b) return; S.nhom = b.dataset.nhom; renderFilters(); renderList(); });
   $('mode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (!b) return; S.mode = b.dataset.mode; renderFilters(); renderList(); });
   $('refresh').addEventListener('click', () => load(false));
+  $('sumbtn').addEventListener('click', () => { S.showSum = !S.showSum; LS.set('kulTN_sum', S.showSum ? '1' : '0'); renderSummary(); });
+  $('who').addEventListener('click', e => { const b = e.target.closest('[data-nt]'); if (!b) return; S.nguoi = b.dataset.nt; LS.set('kulTN_nguoi', S.nguoi); renderWho(); renderList(); toast('Người thu: ' + S.nguoi); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D) load(true); });
 
   $('summary').addEventListener('click', e => {
@@ -380,9 +433,16 @@
       } else {
         const k = khDraft(d); k.gia = v;
         card.querySelector('.js-kh-prev').textContent = 'Thành tiền: ' + fmt(k.sl * k.gia);
-        card.querySelector('.js-kh-btn').disabled = !(k.sl * k.gia > 0);
+        const kb = card.querySelector('.js-kh-btn'); kb.disabled = !(k.sl * k.gia > 0); kb.textContent = khLabel(k);
       }
-    } else if (f === 'note') d.note = e.target.value;
+    } else if (f === 'thgia' || f === 'thmau') {
+      const h = thDraft(d);
+      if (f === 'thgia') { const v = parseInt(e.target.value.replace(/\D/g, ''), 10) || 0; e.target.value = v ? num(v) : ''; h.gia = v; }
+      else { h.mau = e.target.value; const g = CT().giaGanNhat[h.mau.trim()]; if (g) { h.gia = g; const gi = card.querySelector('.js-th-gia'); if (gi) gi.value = num(g); } }
+      card.querySelector('.js-th-prev').textContent = 'Thành tiền: ' + fmt(h.sb * h.gia);
+      const bt = card.querySelector('.js-th-btn'); bt.textContent = thLabel(h); bt.disabled = !(h.sb * h.gia > 0);
+    } else if (f === 'thnote') thDraft(d).note = e.target.value;
+    else if (f === 'note') d.note = e.target.value;
     else if (f === 'khnote') khDraft(d).note = e.target.value;
     else if (f === 'huyly') d.huyLy = e.target.value;
     else if (f === 'nhactext') d.nhacText = e.target.value;
@@ -403,20 +463,34 @@
     const act = b.dataset.act, id = b.dataset.id, t = id ? team(id) : null, d = id ? dr(id) : null;
     if (act === 'toggle') { S.open = (S.open === id) ? null : id; renderList(); if (S.open) { const el = document.querySelector('.team.open'); el && el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
     if (!t || d.busy) return;
-    if (act === 'tab') { d.tab = b.dataset.tab; d.confirm = d.khConfirm = false; }
+    if (act === 'tab') { d.tab = b.dataset.tab; d.confirm = d.khConfirm = d.thConfirm = false; }
     else if (act === 'method') { d.method = b.dataset.m; }
     else if (act === 'q') { const v = Number(b.dataset.v); d.amount = b.dataset.mode === 'add' ? d.amount + v : v; }
     else if (act === 'ask') { if (d.amount > 0) d.confirm = true; }
-    else if (act === 'back') { d.confirm = d.khConfirm = false; }
+    else if (act === 'back') { d.confirm = d.khConfirm = d.thConfirm = false; }
     else if (act === 'pay') {
-      return call(id, r => r.tnThuTien(KEY, id, d.method, d.amount, d.note), 'Đã ghi ' + fmt(d.amount) + ' · ' + d.method, x => { x.amount = 0; x.note = ''; x.confirm = false; });
+      return call(id, r => r.tnThuTien(KEY, id, d.method, d.amount, d.note, nguoi()), 'Đã ghi ' + fmt(d.amount) + ' · ' + d.method, x => { x.amount = 0; x.note = ''; x.confirm = false; });
     }
     else if (act === 'kloai') { const k = khDraft(d); k.loai = b.dataset.l; k.gia = D.cfg.giaKhoan[k.loai] || 0; }
     else if (act === 'ksl') { const k = khDraft(d); k.sl = Math.max(1, Math.min(999, k.sl + Number(b.dataset.d))); }
     else if (act === 'askkh') { d.khConfirm = true; }
     else if (act === 'addkh') {
       const k = khDraft(d);
-      return call(id, r => r.tnThemKhoan(KEY, id, k.loai, k.sl, k.gia, k.note), 'Đã thêm khoản phải thu', x => { x.kh = null; x.khConfirm = false; });
+      return call(id, r => r.tnThemKhoan(KEY, id, k.loai, k.sl, k.gia, k.note, thuObj(k.thu)), k.thu ? 'Đã thêm & thu ' + fmt(k.sl * k.gia) : 'Đã thêm khoản phải thu', x => { x.kh = null; x.khConfirm = false; });
+    }
+    else if (act === 'khthu') { khDraft(d).thu = b.dataset.m; }
+    else if (act === 'ththu') { thDraft(d).thu = b.dataset.m; }
+    else if (act === 'thloai') { const h = thDraft(d); h.loai = b.dataset.l; h.gia = (h.loai === 'ao' ? CT().giaAo : CT().giaBo) || h.gia; }
+    else if (act === 'thsb') { const h = thDraft(d); h.sb = Math.max(1, Math.min(99, h.sb + Number(b.dataset.d))); }
+    else if (act === 'thmausac') { thDraft(d).mauSac = b.dataset.c; }
+    else if (act === 'askth') {
+      const h = thDraft(d);
+      if (!h.mau.trim()) { toast('Nhập mẫu đồ', true); return; } if (!h.mauSac) { toast('Chọn màu sắc', true); return; }
+      d.thConfirm = true;
+    }
+    else if (act === 'addth') {
+      const h = thDraft(d);
+      return call(id, r => r.tnThueDo(KEY, id, h.sb, h.mau.trim(), h.mauSac, h.gia, h.note, thuObj(h.thu)), h.thu ? 'Đã ghi thuê & thu ' + fmt(h.sb * h.gia) : 'Đã ghi thuê đồ', x => { x.th = null; x.thConfirm = false; });
     }
     else if (act === 'huyask') { d.huyId = b.dataset.hid; d.huyLoai = b.dataset.hl; d.huyLy = ''; }
     else if (act === 'huyno') { d.huyId = null; }
@@ -443,7 +517,7 @@
   function ban() {
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && a.id !== 'search') return true;
-    return Object.keys(drafts).some(k => { const d = drafts[k]; return d.busy || d.confirm || d.khConfirm || d.huyId || d.nhac; });
+    return Object.keys(drafts).some(k => { const d = drafts[k]; return d.busy || d.confirm || d.khConfirm || d.thConfirm || d.huyId || d.nhac; });
   }
   setInterval(() => {
     if (document.hidden || !D) return;
