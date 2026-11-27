@@ -22,6 +22,7 @@ button{font:inherit;border:0;border-radius:12px;padding:12px 14px;cursor:pointer
 .prev{display:flex;gap:10px;margin-top:8px}.prev img{max-width:48%;max-height:160px;border-radius:10px;border:1px solid #ddd}.note{font-size:13px;color:var(--muted);line-height:1.45}.okbox{background:var(--okbg);color:var(--ok);padding:10px;border-radius:10px;margin-top:10px;font-weight:600}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222;color:#fff;padding:11px 16px;border-radius:999px;opacity:0;transition:.25s;max-width:92vw;text-align:center;pointer-events:none}#toast.show{opacity:1}#toast.bad{background:var(--bad)}
 .carow{display:flex;gap:8px;align-items:center;margin:8px 0}.carow select{flex:1;min-width:0}.carow span{color:var(--muted);font-size:13px}
+.lvrow{display:grid;grid-template-columns:56px 1fr 30px;gap:6px;align-items:start;padding:8px 0;border-bottom:1px solid #e5e7eb}.lvrow input{margin-bottom:6px}.lvx{background:none;color:var(--bad);font-size:18px;padding:8px 0}
 </style>
 </head>
 <body>
@@ -73,6 +74,7 @@ function ve(){if(!D)return;var h='',lt=D.luaTuoi;
     (!D.khoa?'<button class="link" onclick="xoa(\''+esc(c.id)+'\',\''+esc(c.ten).replace(/'/g,'')+'\')">Xoá khỏi đội</button>':'')+'</div></div>';});
   h+='</div>';
   if(!D.khoa&&D.cauThu.length<D.toiDa||nopLaiId)h+=form();
+  if(D.live)h+=veLive();
   h+='<p class="note">🔐 Ảnh và giấy tờ chỉ BTC KUL xem để xác nhận lứa tuổi, không công khai. Hồ sơ được duyệt sẽ lưu với <b>Mã KUL</b> — giải sau chỉ cần nhập mã (hoặc họ tên + ngày sinh), không phải nộp lại giấy tờ.</p>';
   $('app').innerHTML=h;
 }
@@ -98,6 +100,20 @@ function veCa(){var c=D.ca,h='<div class="card" style="border:2px solid var(--ti
   return h;}
 function caGui(){if(!CA.caNgay)for(var i=0;i<CA.rows.length;i++)if(pm(CA.rows[i][1])<=pm(CA.rows[i][0])){toast('Khung '+(i+1)+': giờ kết thúc phải sau giờ bắt đầu.',true);return;}
   run('ctGuiCa',[KEY,{caNgay:CA.caNgay,khung:CA.caNgay?[]:CA.rows,ghiChu:CA.ghiChu}],function(r){D=r;CA.sua=false;toast('Đã gửi khung giờ.'+(D.cauThu.length?'':' Mời đăng ký cầu thủ.'));ve();});}
+/* 🎙 Đội hình LIVE: chỉ hiện khi đội có trận Live; mặc định cầu thủ đã duyệt, thêm / sửa số áo, biệt danh, ghi chú */
+var LV=null;
+function lvMoi(){return {soAo:'',ten:'',bietDanh:'',ghiChu:''};}
+function veLive(){var L=D.live;if(!LV)LV={rows:(L.ds.length?L.ds:[lvMoi()]).map(function(r){return {soAo:r.soAo||'',ten:r.ten||'',bietDanh:r.bietDanh||'',ghiChu:r.ghiChu||''};})};
+  var h='<div class="card" style="border:2px solid var(--tint)"><b>🎙 Đội hình LIVE</b><div class="sub" style="margin:2px 0 6px">'+L.tran.map(function(t){return esc(t.ma)+' · Sân '+esc(t.san)+(t.gio?' · '+esc(t.gio):'')+' · gặp '+esc(t.doiThu);}).join('<br>')+'</div>'+
+    '<p class="note">'+(L.daLuu?'✅ Đã đăng ký — sửa rồi bấm Lưu.':'Mặc định là cầu thủ ĐÃ DUYỆT. Thêm biệt danh để bình luận viên gọi, sửa số áo, thêm cầu thủ nếu cần.')+'</p>';
+  LV.rows.forEach(function(r,i){h+='<div class="lvrow"><input inputmode="numeric" maxlength="2" placeholder="Số" style="text-align:center;font-weight:800" value="'+esc(r.soAo)+'" oninput="LV.rows['+i+'].soAo=this.value"><div>'+
+    '<input placeholder="Tên cầu thủ" maxlength="60" value="'+esc(r.ten)+'" oninput="LV.rows['+i+'].ten=this.value">'+
+    '<input placeholder="Biệt danh (không bắt buộc)" maxlength="40" value="'+esc(r.bietDanh)+'" oninput="LV.rows['+i+'].bietDanh=this.value">'+
+    '<input placeholder="Ghi chú: thủ môn, đội trưởng… (không bắt buộc)" maxlength="100" value="'+esc(r.ghiChu)+'" oninput="LV.rows['+i+'].ghiChu=this.value"></div>'+
+    '<button class="lvx" aria-label="Xoá" onclick="LV.rows.splice('+i+',1);ve()">✕</button></div>';});
+  if(LV.rows.length<30)h+='<button class="link" style="margin-left:0" onclick="LV.rows.push(lvMoi());ve()">+ Thêm cầu thủ</button>';
+  return h+'<button class="main" '+(busy?'disabled':'')+' onclick="lvLuu()">'+(busy?'Đang lưu…':'Lưu đội hình Live')+'</button></div>';}
+function lvLuu(){run('ctLiveLuu',[KEY,LV.rows],function(r){D=r;LV=null;toast('Đã lưu đội hình Live — bình luận viên đã thấy.');ve();});}
 function form(){var c=nopLaiId&&D.cauThu.filter(function(x){return x.id===nopLaiId;})[0],h='<div class="card">';
   if(c)h+='<b>Sửa / nộp lại hồ sơ: '+esc(c.ten)+'</b> <button class="link" onclick="nopLaiId=null;anh={};ve()">Huỷ</button><p class="note">Sửa họ tên, ngày sinh nếu nhập sai và chụp lại 2 ảnh. Mã KUL giữ nguyên, hồ sơ quay về chờ BTC duyệt.</p>';
   else h+='<div class="tabs"><button class="'+(tab==='moi'?'on':'')+'" onclick="tab=\'moi\';ve()">Cầu thủ mới</button><button class="'+(tab==='ma'?'on':'')+'" onclick="tab=\'ma\';ve()">Đã có mã KUL</button></div>';
